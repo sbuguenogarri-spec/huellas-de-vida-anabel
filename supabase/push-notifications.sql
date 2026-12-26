@@ -37,8 +37,9 @@ create table if not exists public.push_reminder_deliveries (
   user_id uuid not null references auth.users(id) on delete cascade,
   appointment_date date not null,
   reminder_type text not null check (reminder_type in ('morning', 'evening')),
+  scheduled_time time not null,
   sent_at timestamptz not null default now(),
-  primary key (user_id, appointment_date, reminder_type)
+  primary key (user_id, appointment_date, reminder_type, scheduled_time)
 );
 
 alter table public.push_reminder_deliveries enable row level security;
