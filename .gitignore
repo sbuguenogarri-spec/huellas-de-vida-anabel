@@ -3,4 +3,5 @@ dist/
 .env
 .env.*
 config.json
+supabase/.temp/
 .DS_Store

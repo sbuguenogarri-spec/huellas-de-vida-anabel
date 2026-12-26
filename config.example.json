@@ -1,4 +1,5 @@
 {
   "supabaseUrl": "https://ifelpxlnlvrbshuovohc.supabase.co",
-  "supabaseAnonKey": "PEGA_AQUI_LA_PUBLISHABLE_KEY_DE_SUPABASE"
+  "supabaseAnonKey": "PEGA_AQUI_LA_PUBLISHABLE_KEY_DE_SUPABASE",
+  "vapidPublicKey": "PEGA_AQUI_LA_CLAVE_PUBLICA_VAPID"
 }

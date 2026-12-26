@@ -1,6 +1,6 @@
 # Huellas de Vida · Podología Anabel
 
-Aplicación estática HTML, CSS, JavaScript y JSON. Se prueba directamente con la extensión **Live Server / Go Live** de VS Code; no requiere Node.js, npm ni compilación.
+Aplicación estática HTML, CSS, JavaScript y JSON. Se prueba directamente con la extensión **Live Server / Go Live** de VS Code; el frontend no requiere Node.js, npm ni compilación.
 
 ## Abrir con Go Live
 
@@ -21,10 +21,28 @@ La clave debe ser la Publishable/anon, nunca `service_role`. Aunque la clave pú
 - `config.json`: configuración local ignorada por Git.
 - `supabase/schema.sql`: tablas, RLS y bucket privado ya ejecutados en el proyecto.
 - `supabase/quick-patient-migration.sql`: permitir pacientes nuevos sin fecha de nacimiento.
+- `supabase/push-notifications.sql`: tablas y permisos para suscripciones push.
+- `supabase/functions/send-appointment-reminders/`: envío de recordatorios desde Supabase.
 - `src/app.js`: interacción, autenticación y operaciones de datos.
 - `src/styles.css`: estilos responsive.
 
-Para permitir agendar antes de conocer la fecha de nacimiento, ejecuta una vez el SQL de `supabase/quick-patient-migration.sql` desde **Supabase → SQL Editor**. Las fichas, citas, sesiones, fotos y gastos se guardan en Supabase. Prueba primero los flujos y los permisos con registros ficticios. El recordatorio web de las 20:00 requiere que la aplicación permanezca abierta.
+Para permitir agendar antes de conocer la fecha de nacimiento, ejecuta una vez el SQL de `supabase/quick-patient-migration.sql` desde **Supabase → SQL Editor**. Las fichas, citas, sesiones, fotos y gastos se guardan en Supabase. Prueba primero los flujos y los permisos con registros ficticios.
+
+## Activar notificaciones push
+
+El push de agenda se envía a las 20:00 (hora de Santiago) si hay citas agendadas para el día siguiente. A diferencia de una notificación local, puede llegar con la aplicación cerrada. La instalación móvil debe admitir Web Push; en iPhone/iPad se requiere iOS/iPadOS 16.4 o posterior y que la app esté agregada a la pantalla de inicio.
+
+1. Genera un par de claves VAPID con `npx web-push generate-vapid-keys`. No publiques la clave privada.
+2. Ejecuta `supabase/push-notifications.sql` en **Supabase → SQL Editor**.
+3. Despliega la función con Supabase CLI:
+   `supabase functions deploy send-appointment-reminders --remote=ifelpxlnlvrbshuovohc --no-verify-jwt`
+4. Genera un secreto aleatorio para el cron (por ejemplo, `openssl rand -hex 32`) y guarda las claves VAPID y ese secreto en Supabase Functions:
+   `supabase secrets set --project-ref ifelpxlnlvrbshuovohc VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:tu-correo@dominio.cl CRON_SECRET=...`
+5. `supabase_vault` debe aparecer instalado. En SQL Editor ejecuta `select vault.create_secret('PEGA_EL_CRON_SECRET', 'push-reminder-cron-secret');`, reemplazando el texto de ejemplo por el mismo valor de `CRON_SECRET`. Luego ejecuta `supabase/push-reminder-cron.sql`; el script habilita `pg_cron` y `pg_net` si hacen falta y programa el envío cada hora.
+6. Agrega `VAPID_PUBLIC_KEY` como secreto del repositorio GitHub y también al `config.json` local junto a `supabaseUrl` y `supabaseAnonKey`. El workflow lo incluye en el despliegue público; solo la clave pública se expone en el frontend.
+7. Publica la página, abre la app instalada en el celular, inicia sesión y pulsa **Activar notificaciones push**. Acepta el permiso del sistema.
+
+Si ya estaba instalada antes de publicar el manifiesto nuevo, vuelve a agregar la app a la pantalla de inicio antes de activar el push. No uses la clave privada VAPID ni `service_role` en `config.json` o GitHub Pages.
 
 ## Publicar con GitHub Pages
 

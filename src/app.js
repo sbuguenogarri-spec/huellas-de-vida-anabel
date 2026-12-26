@@ -1,10 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const root = document.querySelector("#root");
-const today = dateString(new Date());
-const tomorrowDate = new Date();
-tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-const tomorrow = dateString(tomorrowDate);
 const money = new Intl.NumberFormat("es-CL", {
   style: "currency",
   currency: "CLP",
@@ -17,12 +13,13 @@ const state = {
   patients: [],
   appointments: [],
   expenses: [],
-  date: today,
+  date: dateString(new Date()),
   period: "month",
   search: "",
   modal: null,
-  notifications: "Notification" in window && Notification.permission === "granted",
-  notified: false,
+  notifications: false,
+  pushSubscription: null,
+  vapidPublicKey: "",
 };
 
 function dateString(date) {
@@ -30,6 +27,16 @@ function dateString(date) {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function todayDate() {
+  return dateString(new Date());
+}
+
+function tomorrowDate() {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  return dateString(date);
 }
 
 function escapeHtml(value = "") {
@@ -218,6 +225,8 @@ function appointmentRow(appointment, compact = false) {
 }
 
 function dashboard() {
+  const today = todayDate();
+  const tomorrow = tomorrowDate();
   const todayAppointments = state.appointments.filter((item) => item.date === today);
   const finished = todayAppointments.filter((item) => item.status === "Atendida");
   const income = finished.reduce((sum, item) => sum + item.price, 0);
@@ -239,10 +248,10 @@ function dashboard() {
       ${todayAppointments.length ? `<div class="appointment-list compact-list">${todayAppointments.slice().sort((a,b)=>a.time.localeCompare(b.time)).map((item)=>appointmentRow(item,true)).join("")}</div>` : empty("Día despejado","Todavía no tienes citas para hoy.")}
       <button class="button button-outline add-today-button" data-modal="appointment">${icon("plus", 16)} Agendar una cita</button></section>
       <aside class="dashboard-side"><section class="surface-card reminder-card"><div class="reminder-header"><div class="reminder-icon">${icon("bell",18)}</div><span class="reminder-time">20:00</span></div>
-        <h3>Un recordatorio para mañana</h3><p>Recibe la lista de pacientes del día siguiente cada noche.</p>
+        <h3>Un recordatorio para mañana</h3><p>Recibe un push a las 20:00 si tienes citas para el día siguiente.</p>
         <div class="tomorrow-summary"><div class="tomorrow-date">${icon("calendar",15)} ${shortDate(tomorrow)}</div><strong>${nextDay.length} <small>${nextDay.length===1?"paciente":"pacientes"}</small></strong></div>
-        <button class="button ${state.notifications?"button-success":"button-dark-green"}" data-action="notifications">${icon("bell",15)} ${state.notifications?"Recordatorios activados":"Activar recordatorios"}</button>
-        <span class="notification-note">La página debe permanecer abierta para recibirlo.</span></section>
+        <button class="button ${state.notifications?"button-success":"button-dark-green"}" data-action="notifications">${icon("bell",15)} ${state.notifications?"Desactivar recordatorios":"Activar notificaciones push"}</button>
+        <span class="notification-note">Recibirás un push incluso si cierras la aplicación.</span></section>
         <section class="soft-note"><div class="soft-note-icon">${icon("heart",16)}</div><p><strong>Un pequeño recordatorio:</strong><br>tu cuidado también importa. Haz una pausa cuando la necesites.</p></section></aside></div>`;
 }
 
@@ -270,7 +279,7 @@ function weekColumn(date) {
   const items = state.appointments.filter((item) => item.date === date).sort((a, b) => a.time.localeCompare(b.time));
   const day = new Intl.DateTimeFormat("es-CL", { weekday: "short" }).format(new Date(`${date}T12:00:00`)).replace(".", "");
   const selected = date === state.date;
-  const isToday = date === today;
+  const isToday = date === todayDate();
   return `<section class="week-day ${selected ? "week-day-selected" : ""} ${isToday ? "week-day-today" : ""}">
     <button class="week-day-heading" data-action="select-day" data-date="${date}">
       <span>${day}</span><strong>${new Date(`${date}T12:00:00`).getDate()}</strong><small>${items.length ? `${items.length} ${items.length===1?"cita":"citas"}` : "Sin citas"}</small>
@@ -303,6 +312,7 @@ function patientsView() {
 }
 
 function finance() {
+  const today = todayDate();
   const range = new Date();
   if (state.period === "week") range.setDate(range.getDate()-6);
   if (state.period === "month") range.setDate(1);
@@ -326,6 +336,8 @@ function financeStat(label, value, note, glyph, tone) {
 }
 
 function workspace() {
+  const today = todayDate();
+  const tomorrow = tomorrowDate();
   const sections = [
     ["resumen","Resumen","home"],["agenda","Agenda","calendar"],
     ["pacientes","Pacientes","users"],["gastos","Ingresos y gastos","wallet"],
@@ -378,7 +390,7 @@ function modalMarkup() {
     body = `<div class="form-grid"><div class="form-full"><label class="form-field"><span>Paciente *</span><select name="patientId" required><option value="">Selecciona un paciente</option>${state.patients.map((item)=>`<option value="${item.id}" ${item.id===modal.patientId?"selected":""}>${escapeHtml(item.name)}</option>`).join("")}</select></label><button type="button" class="text-button quick-patient-button" data-action="quick-patient">＋ Nuevo paciente (solo nombre y teléfono)</button></div>${field("Fecha","date","date",{required:true,value:modal.date||state.date})}${field("Hora","time","time",{required:true,value:modal.time||"09:00"})}${field("Precio de la atención (CLP)","price","number",{required:true,placeholder:"Ej. 20000",full:true,value:modal.price||""})}</div><div class="form-error" id="form-error" role="alert" hidden></div>`;
   } else if (modal.type === "expense") {
     title = "Registrar gasto"; subtitle = "Anota una compra para tus finanzas."; action = "Guardar gasto";
-    body = `<div class="form-grid">${field("Descripción","description","text",{required:true,full:true,placeholder:"Ej. Material para atención"})}<label class="form-field"><span>Categoría *</span><select name="category"><option>Insumos clínicos</option><option>Implementos</option><option>Transporte</option><option>Servicios</option><option>Otro</option></select></label>${field("Monto (CLP)","amount","number",{required:true,placeholder:"Ej. 15000"})}${field("Fecha","date","date",{required:true,value:today,max:today,full:true})}</div>`;
+    body = `<div class="form-grid">${field("Descripción","description","text",{required:true,full:true,placeholder:"Ej. Material para atención"})}<label class="form-field"><span>Categoría *</span><select name="category"><option>Insumos clínicos</option><option>Implementos</option><option>Transporte</option><option>Servicios</option><option>Otro</option></select></label>${field("Monto (CLP)","amount","number",{required:true,placeholder:"Ej. 15000"})}${field("Fecha","date","date",{required:true,value:todayDate(),max:todayDate(),full:true})}</div>`;
   } else if (modal.type === "session" && appointment) {
     title = "Registrar atención"; subtitle = `Sesión de ${escapeHtml(patientName(appointment.patientId))}.`; action = "Guardar y marcar atendida";
     body = `<div class="session-meta"><span>${icon("users",15)} ${escapeHtml(patientName(appointment.patientId))}</span><span>${icon("calendar",15)} ${shortDate(appointment.date)} · ${appointment.time}</span><strong>${money.format(appointment.price)}</strong></div><div class="form-grid">${field("Tratamiento realizado","treatment","text",{required:true,placeholder:"Ej. Corte y limado",full:true})}${field("Descripción de la sesión","description","textarea",{rows:4,placeholder:"Hallazgos y recomendaciones",full:true})}<label class="form-field form-full"><span>Fotos de la sesión</span><input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small class="input-note">JPG, PNG o WebP · máximo 10 MB por foto.</small></label></div>`;
@@ -401,7 +413,7 @@ function modalMarkup() {
 }
 
 function patientFields(patient = {}) {
-  return `<div class="form-grid">${field("Nombre completo","name","text",{required:true,full:true,placeholder:"Nombre y apellidos",value:patient.name||""})}${field("RUT","nationalId","text",{placeholder:"12.345.678-9",value:patient.nationalId||""})}${field("Fecha de nacimiento","birthDate","date",{max:today,value:patient.birthDate||""})}${field("Teléfono","phone","tel",{required:true,placeholder:"+56 9 1234 5678",value:patient.phone||""})}${field("Correo electrónico","email","email",{placeholder:"nombre@correo.cl",value:patient.email||""})}${field("Dirección","address","text",{full:true,placeholder:"Calle, número, comuna",value:patient.address||""})}${field("Contacto de emergencia","emergencyContact","text",{placeholder:"Nombre y teléfono",value:patient.emergencyContact||""})}${field("Ocupación","occupation","text",{placeholder:"Ocupación (opcional)",value:patient.occupation||""})}${field("Antecedentes médicos","medicalHistory","textarea",{placeholder:"Diabetes, hipertensión, cirugías...",value:patient.medicalHistory||""})}${field("Antecedentes podológicos","podiatryHistory","textarea",{placeholder:"Tratamientos anteriores",value:patient.podiatryHistory||""})}${field("Alergias","allergies","textarea",{placeholder:"Alergias conocidas o ninguna",value:patient.allergies||""})}${field("Medicamentos","medications","textarea",{placeholder:"Medicamentos actuales",value:patient.medications||""})}${field("Observaciones","observations","textarea",{placeholder:"Notas importantes",value:patient.observations||""})}</div><p class="form-hint">${icon("shield",14)} Esta ficha se guarda en tu espacio privado.</p><div class="form-error" id="form-error" role="alert" hidden></div>`;
+  return `<div class="form-grid">${field("Nombre completo","name","text",{required:true,full:true,placeholder:"Nombre y apellidos",value:patient.name||""})}${field("RUT","nationalId","text",{placeholder:"12.345.678-9",value:patient.nationalId||""})}${field("Fecha de nacimiento","birthDate","date",{max:todayDate(),value:patient.birthDate||""})}${field("Teléfono","phone","tel",{required:true,placeholder:"+56 9 1234 5678",value:patient.phone||""})}${field("Correo electrónico","email","email",{placeholder:"nombre@correo.cl",value:patient.email||""})}${field("Dirección","address","text",{full:true,placeholder:"Calle, número, comuna",value:patient.address||""})}${field("Contacto de emergencia","emergencyContact","text",{placeholder:"Nombre y teléfono",value:patient.emergencyContact||""})}${field("Ocupación","occupation","text",{placeholder:"Ocupación (opcional)",value:patient.occupation||""})}${field("Antecedentes médicos","medicalHistory","textarea",{placeholder:"Diabetes, hipertensión, cirugías...",value:patient.medicalHistory||""})}${field("Antecedentes podológicos","podiatryHistory","textarea",{placeholder:"Tratamientos anteriores",value:patient.podiatryHistory||""})}${field("Alergias","allergies","textarea",{placeholder:"Alergias conocidas o ninguna",value:patient.allergies||""})}${field("Medicamentos","medications","textarea",{placeholder:"Medicamentos actuales",value:patient.medications||""})}${field("Observaciones","observations","textarea",{placeholder:"Notas importantes",value:patient.observations||""})}</div><p class="form-hint">${icon("shield",14)} Esta ficha se guarda en tu espacio privado.</p><div class="form-error" id="form-error" role="alert" hidden></div>`;
 }
 
 function detail(label, value) {
@@ -523,24 +535,113 @@ async function submitModal(event) {
   }
 }
 
-async function enableNotifications() {
-  if (!("Notification" in window)) return toast("Este navegador no permite notificaciones.");
-  const permission=await Notification.requestPermission();
-  state.notifications=permission==="granted";
-  render();
-  toast(permission==="granted"?"Recordatorio activado para las 20:00":"No se concedió permiso.");
+function decodeVapidKey(value) {
+  const padded = value + "=".repeat((4 - value.length % 4) % 4);
+  const decoded = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
 }
 
-function scheduleReminder() {
-  window.setInterval(()=>{
-    if(!state.user||!state.notifications||new Date().getHours()<20||state.notified) return;
-    state.notified=true;
-    const next=state.appointments.filter((item)=>item.date===tomorrow&&item.status==="Agendada");
-    new Notification(`Agenda de mañana · ${next.length} pacientes`,{
-      body:next.map((item)=>`${item.time} · ${patientName(item.patientId)}`).join("\n")||"No tienes pacientes agendados.",
-      icon:"public/favicon.svg",
-    });
-  },30000);
+function pushScopeUrl() {
+  return new URL("./", document.baseURI).href;
+}
+
+async function loadPushStatus() {
+  state.notifications = false;
+  state.pushSubscription = null;
+  if (!("Notification" in window) || !("serviceWorker" in navigator) ||
+      !("PushManager" in window) || Notification.permission !== "granted") return;
+
+  const registration = await navigator.serviceWorker.getRegistration(pushScopeUrl());
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return;
+
+  const { data, error } = await state.db.from("push_subscriptions")
+    .select("endpoint")
+    .eq("endpoint", subscription.endpoint)
+    .maybeSingle();
+  if (error) throw error;
+  if (data) {
+    state.notifications = true;
+    state.pushSubscription = subscription;
+  }
+}
+
+async function enableNotifications() {
+  if (!window.isSecureContext) return toast("Las notificaciones push requieren HTTPS.");
+  if (!("Notification" in window) || !("serviceWorker" in navigator) ||
+      !("PushManager" in window)) return toast("Este navegador no permite notificaciones push.");
+  if (!state.vapidPublicKey || state.vapidPublicKey.startsWith("PEGA_AQUI")) {
+    return toast("Falta configurar la clave pública VAPID para activar los push.");
+  }
+
+  try {
+    const permission = Notification.permission === "granted"
+      ? "granted"
+      : await Notification.requestPermission();
+    if (permission !== "granted") return toast("No se concedió permiso para notificaciones.");
+
+    const scope = new URL("./", document.baseURI);
+    const registration = await navigator.serviceWorker.register(
+      new URL("./sw.js", document.baseURI),
+      { scope: scope.pathname },
+    );
+    await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeVapidKey(state.vapidPublicKey),
+      });
+    }
+
+    const keys = subscription.toJSON().keys;
+    if (!keys?.p256dh || !keys.auth) throw new Error("El navegador no entregó las claves de la suscripción push.");
+    const { error } = await state.db.from("push_subscriptions").upsert({
+      endpoint: subscription.endpoint,
+      user_id: state.user.id,
+      p256dh: keys.p256dh,
+      auth_key: keys.auth,
+    }, { onConflict: "endpoint" });
+    if (error) throw error;
+
+    state.notifications = true;
+    state.pushSubscription = subscription;
+    render();
+    toast("Push activados: recibirás el recordatorio diario a las 20:00.");
+  } catch (error) {
+    toast(`No se pudieron activar los push: ${errorText(error)}`);
+  }
+}
+
+async function disableNotifications() {
+  try {
+    const subscription = state.pushSubscription;
+    if (subscription) {
+      const { error } = await state.db.from("push_subscriptions")
+        .delete()
+        .eq("endpoint", subscription.endpoint);
+      if (error) throw error;
+      await subscription.unsubscribe();
+    }
+    state.notifications = false;
+    state.pushSubscription = null;
+    render();
+    toast("Recordatorios push desactivados.");
+  } catch (error) {
+    toast(`No se pudieron desactivar los push: ${errorText(error)}`);
+  }
+}
+
+async function loadWorkspace() {
+  await loadData();
+  let pushError = null;
+  try {
+    await loadPushStatus();
+  } catch (error) {
+    pushError = error;
+  }
+  render();
+  if (pushError) toast(`No se pudo comprobar la suscripción push: ${errorText(pushError)}`);
 }
 
 root.addEventListener("click", async (event)=>{
@@ -554,14 +655,17 @@ root.addEventListener("click", async (event)=>{
   else if(action==="backdrop"&&event.target===target){state.modal=null;render();}
   else if(action==="toggle-menu"){state.menuOpen=true;render();}
   else if(action==="close-menu"){state.menuOpen=false;render();}
-  else if(action==="today"){state.date=today;render();}
+  else if(action==="today"){state.date=todayDate();render();}
   else if(action==="prev-week"||action==="next-week"){
     const date=new Date(`${state.date}T12:00:00`);date.setDate(date.getDate()+(action==="next-week"?7:-7));state.date=dateString(date);render();
   } else if(action==="select-day"){
     state.date=target.dataset.date;render();
   } else if(action==="new-appointment-day"){
     state.date=target.dataset.date;state.modal={type:"appointment",date:state.date};render();
-  } else if(action==="notifications") await enableNotifications();
+  } else if(action==="notifications") {
+    if (state.notifications) await disableNotifications();
+    else await enableNotifications();
+  }
   else if(action==="signout"){const {error}=await state.db.auth.signOut();if(error)toast(error.message);}
   else if(action==="session"||action==="cancel"||action==="reschedule"){state.modal={type:action,id};render();}
   else if(action==="patient-detail"){state.modal={type:"patient-detail",id};render();}
@@ -612,6 +716,7 @@ async function start() {
   if(!config.supabaseUrl||!config.supabaseAnonKey||config.supabaseAnonKey.startsWith("PEGA_AQUI")){
     return setupView();
   }
+  state.vapidPublicKey=config.vapidPublicKey||"";
   state.db=createClient(config.supabaseUrl,config.supabaseAnonKey,{
     auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},
   });
@@ -623,12 +728,16 @@ async function start() {
     state.user=session?.user||null;
     if(state.user){
       loadingView("Cargando tus fichas y agenda...");
-      loadData().then(()=>{render();scheduleReminder();}).catch((loadError)=>setupView(errorText(loadError)));
-    }else render();
+      loadWorkspace().catch((loadError)=>setupView(errorText(loadError)));
+    }else {
+      state.notifications=false;
+      state.pushSubscription=null;
+      render();
+    }
   });
   if(!state.user) return loginView();
   loadingView("Cargando tus fichas y agenda...");
-  try{await loadData();render();scheduleReminder();}
+  try{await loadWorkspace();}
   catch(loadError){setupView(errorText(loadError));}
 }
 

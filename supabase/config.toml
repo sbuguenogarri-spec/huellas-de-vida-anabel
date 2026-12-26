@@ -1,0 +1,4 @@
+project_id = "huellas-de-vida-anabel"
+
+[functions.send-appointment-reminders]
+verify_jwt = false
