@@ -7,7 +7,7 @@ where jobname = 'send-push-appointment-reminders';
 
 select cron.schedule(
   'send-push-appointment-reminders',
-  '0 * * * *',
+  '* * * * *',
   $$
     select net.http_post(
       url := 'https://ifelpxlnlvrbshuovohc.supabase.co/functions/v1/send-appointment-reminders',

@@ -19,6 +19,7 @@ const state = {
   modal: null,
   notifications: false,
   pushSubscription: null,
+  reminderTimes: { morning: "", night: "" },
   vapidPublicKey: "",
 };
 
@@ -247,11 +248,16 @@ function dashboard() {
       <div class="card-heading"><div><h3>Tu agenda de hoy</h3><p>${shortDate(today)} · ${todayAppointments.length} citas</p></div><button class="text-button" data-nav="agenda">Ver agenda ${icon("arrow", 15)}</button></div>
       ${todayAppointments.length ? `<div class="appointment-list compact-list">${todayAppointments.slice().sort((a,b)=>a.time.localeCompare(b.time)).map((item)=>appointmentRow(item,true)).join("")}</div>` : empty("Día despejado","Todavía no tienes citas para hoy.")}
       <button class="button button-outline add-today-button" data-modal="appointment">${icon("plus", 16)} Agendar una cita</button></section>
-      <aside class="dashboard-side"><section class="surface-card reminder-card"><div class="reminder-header"><div class="reminder-icon">${icon("bell",18)}</div><span class="reminder-time">20:00</span></div>
-        <h3>Un recordatorio para mañana</h3><p>Recibe un push a las 20:00 si tienes citas para el día siguiente.</p>
+      <aside class="dashboard-side"><section class="surface-card reminder-card"><div class="reminder-header"><div class="reminder-icon">${icon("bell",18)}</div><span class="reminder-time">Tus horarios</span></div>
+        <h3>Elige cuándo recibir tus avisos</h3><p>El de mañana muestra las citas de hoy; el de noche, las de mañana.</p>
+        <div class="reminder-time-fields">
+          <label class="reminder-time-field"><span>Mañana</span><input id="morning-reminder-time" type="time" aria-label="Hora del aviso de la mañana" value="${escapeHtml(state.reminderTimes.morning)}"></label>
+          <label class="reminder-time-field"><span>Noche</span><input id="night-reminder-time" type="time" aria-label="Hora del aviso de la noche" value="${escapeHtml(state.reminderTimes.night)}"></label>
+        </div>
         <div class="tomorrow-summary"><div class="tomorrow-date">${icon("calendar",15)} ${shortDate(tomorrow)}</div><strong>${nextDay.length} <small>${nextDay.length===1?"paciente":"pacientes"}</small></strong></div>
-        <button class="button ${state.notifications?"button-success":"button-dark-green"}" data-action="notifications">${icon("bell",15)} ${state.notifications?"Desactivar recordatorios":"Activar notificaciones push"}</button>
-        <span class="notification-note">Recibirás un push incluso si cierras la aplicación.</span></section>
+        <button class="button ${state.notifications?"button-success":"button-dark-green"}" data-action="save-notifications">${icon("bell",15)} ${state.notifications?"Guardar horarios":"Activar notificaciones push"}</button>
+        ${state.notifications?'<button class="button button-outline reminder-disable" data-action="disable-notifications">Desactivar push</button>':""}
+        <span class="notification-note">Elige ambos horarios. Los avisos usan la hora de Santiago y pueden llegar aunque cierres la aplicación.</span></section>
         <section class="soft-note"><div class="soft-note-icon">${icon("heart",16)}</div><p><strong>Un pequeño recordatorio:</strong><br>tu cuidado también importa. Haz una pausa cuando la necesites.</p></section></aside></div>`;
 }
 
@@ -548,6 +554,16 @@ function pushScopeUrl() {
 async function loadPushStatus() {
   state.notifications = false;
   state.pushSubscription = null;
+  const { data: preferences, error: preferenceError } = await state.db.from("push_reminder_preferences")
+    .select("morning_time, night_time")
+    .eq("user_id", state.user.id)
+    .maybeSingle();
+  if (preferenceError) throw preferenceError;
+  state.reminderTimes = {
+    morning: preferences?.morning_time?.slice(0, 5) || "",
+    night: preferences?.night_time?.slice(0, 5) || "",
+  };
+
   if (!("Notification" in window) || !("serviceWorker" in navigator) ||
       !("PushManager" in window) || Notification.permission !== "granted") return;
 
@@ -567,6 +583,17 @@ async function loadPushStatus() {
 }
 
 async function enableNotifications() {
+  const morningInput = document.querySelector("#morning-reminder-time");
+  const nightInput = document.querySelector("#night-reminder-time");
+  const morningTime = morningInput ? morningInput.value : state.reminderTimes.morning;
+  const nightTime = nightInput ? nightInput.value : state.reminderTimes.night;
+  state.reminderTimes = { morning: morningTime, night: nightTime };
+  if (!morningTime || !nightTime) {
+    return toast("Elige una hora para el aviso de la mañana y otra para el de la noche.");
+  }
+  if (morningTime >= nightTime) {
+    return toast("La hora de la mañana debe ser anterior a la hora de la noche.");
+  }
   if (!window.isSecureContext) return toast("Las notificaciones push requieren HTTPS.");
   if (!("Notification" in window) || !("serviceWorker" in navigator) ||
       !("PushManager" in window)) return toast("Este navegador no permite notificaciones push.");
@@ -604,10 +631,17 @@ async function enableNotifications() {
     }, { onConflict: "endpoint" });
     if (error) throw error;
 
+    const { error: preferenceError } = await state.db.from("push_reminder_preferences").upsert({
+      user_id: state.user.id,
+      morning_time: morningTime,
+      night_time: nightTime,
+    }, { onConflict: "user_id" });
+    if (preferenceError) throw preferenceError;
+
     state.notifications = true;
     state.pushSubscription = subscription;
     render();
-    toast("Push activados: recibirás el recordatorio diario a las 20:00.");
+    toast(`Push activados: mañana a las ${morningTime} y noche a las ${nightTime}.`);
   } catch (error) {
     toast(`No se pudieron activar los push: ${errorText(error)}`);
   }
@@ -665,6 +699,10 @@ root.addEventListener("click", async (event)=>{
   } else if(action==="notifications") {
     if (state.notifications) await disableNotifications();
     else await enableNotifications();
+  } else if(action==="save-notifications") {
+    await enableNotifications();
+  } else if(action==="disable-notifications") {
+    await disableNotifications();
   }
   else if(action==="signout"){const {error}=await state.db.auth.signOut();if(error)toast(error.message);}
   else if(action==="session"||action==="cancel"||action==="reschedule"){state.modal={type:action,id};render();}
@@ -688,6 +726,8 @@ root.addEventListener("click", async (event)=>{
 
 root.addEventListener("change",(event)=>{
   if(event.target.id==="date-picker"){state.date=event.target.value;render();}
+  else if(event.target.id==="morning-reminder-time") state.reminderTimes.morning=event.target.value;
+  else if(event.target.id==="night-reminder-time") state.reminderTimes.night=event.target.value;
 });
 root.addEventListener("input",(event)=>{
   if(event.target.id==="patient-search"){

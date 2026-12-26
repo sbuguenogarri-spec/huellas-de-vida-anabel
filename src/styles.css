@@ -224,12 +224,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .reminder-time { color: #83958a; font-size: 10px; font-weight: 700; }
 .reminder-card h3 { margin: 12px 0 5px; color: #385448; font-size: 13px; }
 .reminder-card > p { margin: 0; color: #96a19a; font-size: 10px; line-height: 1.55; }
+.reminder-time-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 13px; }
+.reminder-time-field { display: grid; gap: 5px; color: #718278; font-size: 10px; font-weight: 600; }
+.reminder-time-field input { width: 100%; min-width: 0; min-height: 36px; padding: 6px 8px; color: #385448; background: #f8faf7; border: 1px solid #e6ece5; border-radius: 8px; font-size: 13px; }
 .tomorrow-summary { display: flex; align-items: center; justify-content: space-between; margin: 14px 0; padding: 10px 0; border-top: 1px solid #eef0ea; border-bottom: 1px solid #eef0ea; }
 .tomorrow-date { display: flex; align-items: center; gap: 6px; color: #819087; font-size: 10px; }
 .tomorrow-date svg { color: #91aa96; }
 .tomorrow-summary > strong { color: #476d5c; font-family: "Playfair Display", Georgia, serif; font-size: 18px; }
 .tomorrow-summary small { color: #94a099; font-family: "DM Sans", sans-serif; font-size: 9px; font-weight: 400; }
 .notification-note { display: block; margin-top: 8px; color: #a5ada6; font-size: 8px; line-height: 1.4; text-align: center; }
+.reminder-disable { width: 100%; min-height: 32px; margin-top: 7px; font-size: 10px; }
 .soft-note { display: flex; gap: 10px; padding: 12px 13px; color: #8c7780; background: #fbf1f2; border: 1px solid #f5e9eb; border-radius: 12px; }
 .soft-note-icon { display: grid; width: 27px; height: 27px; flex: 0 0 auto; place-items: center; color: #c77b8e; background: #fff; border-radius: 50%; }
 .soft-note p { margin: 0; font-size: 9px; line-height: 1.65; }

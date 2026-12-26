@@ -17,11 +17,28 @@ create policy "push subscriptions own rows"
 create index if not exists push_subscriptions_user_id_idx
   on public.push_subscriptions (user_id);
 
+create table if not exists public.push_reminder_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  morning_time time not null,
+  night_time time not null,
+  constraint push_reminder_preferences_time_order
+    check (morning_time < night_time)
+);
+
+alter table public.push_reminder_preferences enable row level security;
+
+drop policy if exists "push reminder preferences own rows" on public.push_reminder_preferences;
+create policy "push reminder preferences own rows"
+  on public.push_reminder_preferences for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
 create table if not exists public.push_reminder_deliveries (
   user_id uuid not null references auth.users(id) on delete cascade,
   appointment_date date not null,
+  reminder_type text not null check (reminder_type in ('morning', 'evening')),
   sent_at timestamptz not null default now(),
-  primary key (user_id, appointment_date)
+  primary key (user_id, appointment_date, reminder_type)
 );
 
 alter table public.push_reminder_deliveries enable row level security;
