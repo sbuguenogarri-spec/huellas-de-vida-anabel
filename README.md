@@ -30,6 +30,8 @@ La clave debe ser la Publishable/anon, nunca `service_role`. Aunque la clave pú
 
 Para permitir agendar antes de conocer la fecha de nacimiento, ejecuta una vez el SQL de `supabase/quick-patient-migration.sql` desde **Supabase → SQL Editor**. Las fichas, citas, sesiones, fotos y gastos se guardan en Supabase. Prueba primero los flujos y los permisos con registros ficticios.
 
+Al guardar una atención como realizada, puedes agendar la próxima hora para el mismo paciente. La fecha se sugiere para un mes después y puedes modificarla antes de guardar.
+
 ## Activar notificaciones push
 
 En el recuadro de notificaciones puedes elegir una hora para el aviso de la mañana y otra para el de la noche (hora de Santiago); después de cambiar una hora, pulsa **Guardar horarios**. Si ya recibiste el aviso y cambias su hora, se enviará de nuevo una vez cuando llegue el nuevo horario. El primero muestra las horas de hoy; el segundo, las de mañana. Solo se envían si hay citas agendadas para esa fecha. El cron revisa cada minuto y recupera avisos retrasados hasta cuatro minutos. A diferencia de una notificación local, pueden llegar con la aplicación cerrada. En iPhone/iPad se requiere iOS/iPadOS 16.4 o posterior y que la app esté agregada a la pantalla de inicio.

@@ -40,6 +40,15 @@ function tomorrowDate() {
   return dateString(date);
 }
 
+function oneMonthLater(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  const target = new Date(Date.UTC(year, month, 1));
+  const targetYear = target.getUTCFullYear();
+  const targetMonth = target.getUTCMonth();
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
+}
+
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -366,8 +375,8 @@ function workspace() {
 }
 
 function field(label, name, type = "text", options = {}) {
-  const { required = false, placeholder = "", value = "", rows = 2, full = false, max = "" } = options;
-  const attr = `name="${name}" ${required?"required":""} ${max?`max="${max}"`:""}`;
+  const { required = false, placeholder = "", value = "", rows = 2, full = false, max = "", min = "" } = options;
+  const attr = `name="${name}" ${required?"required":""} ${max?`max="${max}"`:""} ${min?`min="${min}"`:""}`;
   let control;
   if (type === "textarea") control = `<textarea ${attr} rows="${rows}" placeholder="${escapeHtml(placeholder)}">${escapeHtml(value)}</textarea>`;
   else control = `<input ${attr} type="${type}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}">`;
@@ -400,6 +409,12 @@ function modalMarkup() {
   } else if (modal.type === "session" && appointment) {
     title = "Registrar atención"; subtitle = `Sesión de ${escapeHtml(patientName(appointment.patientId))}.`; action = "Guardar y marcar atendida";
     body = `<div class="session-meta"><span>${icon("users",15)} ${escapeHtml(patientName(appointment.patientId))}</span><span>${icon("calendar",15)} ${shortDate(appointment.date)} · ${appointment.time}</span><strong>${money.format(appointment.price)}</strong></div><div class="form-grid">${field("Tratamiento realizado","treatment","text",{required:true,placeholder:"Ej. Corte y limado",full:true})}${field("Descripción de la sesión","description","textarea",{rows:4,placeholder:"Hallazgos y recomendaciones",full:true})}<label class="form-field form-full"><span>Fotos de la sesión</span><input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small class="input-note">JPG, PNG o WebP · máximo 10 MB por foto.</small></label></div>`;
+  } else if (modal.type === "follow-up") {
+    const patientNameForFollowUp = patientName(modal.id);
+    title = "¿Agendar hora siguiente?";
+    subtitle = `Sesión realizada para ${escapeHtml(patientNameForFollowUp)}.`;
+    action = "Sí, agendar hora";
+    body = `<div class="session-meta"><span>${icon("users",15)} ${escapeHtml(patientNameForFollowUp)}</span></div><div class="form-grid">${field("Fecha de la próxima atención","date","date",{required:true,value:modal.date,min:todayDate()})}${field("Hora","time","time",{required:true,value:modal.time})}${field("Precio de la atención (CLP)","price","number",{required:true,value:modal.price,min:"0",full:true})}</div><p class="form-hint">${icon("calendar",14)} Sugerencia: un mes después de esta atención. Puedes modificar la fecha.</p>`;
   } else if (modal.type === "cancel" && appointment) {
     title = "Cancelar cita"; subtitle = `Deja registrado el motivo de ${escapeHtml(patientName(appointment.patientId))}.`; action = "Confirmar cancelación";
     body = `<label class="form-field"><span>Motivo de cancelación *</span><textarea name="reason" rows="4" required placeholder="¿Por qué se canceló esta cita?"></textarea></label>`;
@@ -415,7 +430,7 @@ function modalMarkup() {
   const destructive = modal.type === "cancel";
   const wide = ["patient","patient-edit"].includes(modal.type);
   return `<div class="modal-backdrop" data-action="backdrop"><section class="modal-card ${wide?"modal-wide":""}" role="dialog" aria-modal="true"><div class="modal-heading"><div><span class="eyebrow">HUELLAS DE VIDA</span><h2>${title}</h2><p>${subtitle}</p></div><button class="icon-button" data-action="close-modal">${icon("close",19)}</button></div>
-    <form id="modal-form" data-form="${modal.type}" data-id="${modal.id||""}">${body}${["patient","patient-edit","quick-patient"].includes(modal.type)?"":'<div class=\"form-error\" id=\"form-error\" role=\"alert\" hidden></div>'}<div class="modal-actions"><button type="button" class="button button-outline" data-action="close-modal">Volver</button><button type="submit" class="button ${destructive?"button-danger":"button-primary"}">${action}</button></div></form></section></div>`;
+    <form id="modal-form" data-form="${modal.type}" data-id="${modal.id||""}">${body}${["patient","patient-edit","quick-patient"].includes(modal.type)?"":'<div class=\"form-error\" id=\"form-error\" role=\"alert\" hidden></div>'}<div class="modal-actions"><button type="button" class="button button-outline" data-action="${modal.type==="follow-up"?"skip-follow-up":"close-modal"}">${modal.type==="follow-up"?"No, por ahora":"Volver"}</button><button type="submit" class="button ${destructive?"button-danger":"button-primary"}">${action}</button></div></form></section></div>`;
 }
 
 function patientFields(patient = {}) {
@@ -518,7 +533,25 @@ async function submitModal(event) {
       }
       const {error}=await state.db.from("appointments").update({status:"attended"}).eq("id",appointment.id);
       if(error) throw error;
-      state.modal=null;await loadData();render();toast("Sesión guardada");
+      const nextDate = oneMonthLater(appointment.date);
+      state.modal={
+        type:"follow-up",
+        id:appointment.patientId,
+        date:nextDate<todayDate()?oneMonthLater(todayDate()):nextDate,
+        time:appointment.time,
+        price:appointment.price,
+      };
+      await loadData();render();
+    } else if (form.dataset.form === "follow-up") {
+      const {error}=await state.db.from("appointments").insert({
+        user_id:state.user.id,
+        patient_id:form.dataset.id,
+        appointment_date:data.get("date"),
+        appointment_time:data.get("time"),
+        price_clp:Number(data.get("price")),
+      });
+      if(error) throw error;
+      state.modal=null;await loadData();render();toast("Próxima hora agendada");
     } else if (form.dataset.form === "cancel") {
       const {error}=await state.db.from("appointments").update({status:"cancelled",cancellation_reason:String(data.get("reason")).trim()}).eq("id",form.dataset.id);
       if(error) throw error;
@@ -685,7 +718,8 @@ root.addEventListener("click", async (event)=>{
   if(target.dataset.modal){state.modal={type:target.dataset.modal,date:state.date};render();return;}
   if(target.dataset.period){state.period=target.dataset.period;render();return;}
   const {action,id}=target.dataset;
-  if(action==="close-modal"){state.modal=null;render();}
+  if(action==="close-modal"){const followUpPending=state.modal?.type==="follow-up";state.modal=null;render();if(followUpPending)toast("Sesión guardada.");}
+  else if(action==="skip-follow-up"){state.modal=null;render();toast("Sesión guardada.");}
   else if(action==="backdrop"&&event.target===target){state.modal=null;render();}
   else if(action==="toggle-menu"){state.menuOpen=true;render();}
   else if(action==="close-menu"){state.menuOpen=false;render();}
